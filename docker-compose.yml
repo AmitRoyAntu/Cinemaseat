@@ -22,7 +22,9 @@ services:
       - "9000:9000"
 
   backend:
-    build: ./backend
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
     environment:
       NODE_ENV: development
       PORT: 5001
@@ -37,7 +39,9 @@ services:
       - "5001:5001"
 
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
     depends_on:
       - backend
     ports:
