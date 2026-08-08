@@ -1,5 +1,8 @@
 import { createBooking } from "../services/booking.service.js";
-import { getBookingByRef } from "../repositories/booking.repository.js";
+import {
+  getBookingByRef,
+  findBookingDetailsById,
+} from "../repositories/booking.repository.js";
 
 /**
  * POST /api/bookings
@@ -128,5 +131,54 @@ export async function getBookingByRefController(req, res) {
   } catch (error) {
     console.error("Failed to fetch booking by ref:", error);
     return res.status(500).json({ success: false, error: "Internal server error" });
+  }
+}
+
+/**
+ * GET /api/bookings/:bookingId
+ *
+ * Phase 11 — Frontend payment status polling.
+ *
+ * Looks up a booking by its numeric id (returned from POST /api/bookings
+ * as `booking_id`) and returns the current status together with the
+ * seat labels attached to the booking.
+ *
+ * Response shape (flat):
+ * {
+ *   booking_id: 5,
+ *   booking_ref: "BK-...",
+ *   status: "PENDING" | "CONFIRMED" | "CANCELLED",
+ *   total_amount: 450,
+ *   showtime_id: 1,
+ *   seats: [{ show_seat_id, seat_id, label: "A1" }, ...]
+ * }
+ */
+export async function getBooking(req, res) {
+  const bookingId = Number(req.params.bookingId);
+
+  if (!Number.isInteger(bookingId) || bookingId <= 0) {
+    return res.status(400).json({
+      error: "INVALID_BOOKING_ID",
+      message: "bookingId must be a positive integer.",
+    });
+  }
+
+  try {
+    const booking = await findBookingDetailsById(bookingId);
+
+    if (!booking) {
+      return res.status(404).json({
+        error: "BOOKING_NOT_FOUND",
+        message: "No booking matches that id.",
+      });
+    }
+
+    return res.status(200).json(booking);
+  } catch (error) {
+    console.error("Failed to fetch booking:", error);
+    return res.status(500).json({
+      error: "INTERNAL_SERVER_ERROR",
+      message: "Failed to fetch booking.",
+    });
   }
 }

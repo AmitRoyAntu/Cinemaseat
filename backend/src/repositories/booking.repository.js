@@ -213,6 +213,60 @@ export async function findBookingById(bookingId) {
 }
 
 /**
+ * Read-side helper used by the frontend payment page to poll
+ * booking status by numeric id (Phase 11).
+ *
+ * Returns the booking + the labels of every seat attached to it.
+ */
+export async function findBookingDetailsById(bookingId) {
+  const result = await pool.query(
+    `
+    SELECT
+      b.id AS booking_id,
+      b.booking_ref,
+      b.showtime_id,
+      b.status,
+      b.total_amount,
+      bs.show_seat_id,
+      s.id AS seat_id,
+      s.row_label,
+      s.seat_number
+    FROM bookings b
+    LEFT JOIN booking_seats bs
+      ON bs.booking_id = b.id
+    LEFT JOIN show_seats ss
+      ON ss.id = bs.show_seat_id
+    LEFT JOIN seats s
+      ON s.id = ss.seat_id
+    WHERE b.id = $1
+    ORDER BY s.row_label, s.seat_number;
+    `,
+    [bookingId]
+  );
+
+  if (result.rows.length === 0) {
+    return null;
+  }
+
+  const first = result.rows[0];
+
+  return {
+    booking_id: Number(first.booking_id),
+    booking_ref: first.booking_ref,
+    showtime_id: Number(first.showtime_id),
+    status: first.status,
+    total_amount: Number(first.total_amount),
+    seats: result.rows
+      .filter((row) => row.show_seat_id !== null)
+      .map((row) => ({
+        show_seat_id: Number(row.show_seat_id),
+        seat_id: Number(row.seat_id),
+        label: `${row.row_label}${row.seat_number}`,
+      })),
+  };
+}
+
+/**
  * Legacy object-style export. Kept so the existing payment service
  * (which imports `bookingRepository.getBookingByRef`) keeps working.
  * New code should call the named function exports directly.
