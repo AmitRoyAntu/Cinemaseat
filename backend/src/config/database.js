@@ -170,21 +170,22 @@ export const db = {
 
   atomicHoldSeat: async (showtimeId, seatId, holdToken) => {
     try {
+      const holdTtlSeconds = parseInt(process.env.HOLD_TTL_SECONDS || "120", 10);
       const res = await pool.query(
         `UPDATE show_seats
-         SET 
+         SET
            status = 'HELD',
            hold_token = $3,
-           hold_expires_at = NOW() + INTERVAL '120 seconds',
+           hold_expires_at = NOW() + ($4 * INTERVAL '1 second'),
            updated_at = NOW()
          WHERE (showtime_id = $1 OR showtime_id::text = $1)
            AND seat_id IN (
-             SELECT s.id FROM seats s 
+             SELECT s.id FROM seats s
              WHERE (s.row_label || s.seat_number::text) = $2 OR s.id::text = $2
            )
            AND (status = 'AVAILABLE' OR (status = 'HELD' AND hold_expires_at < NOW()))
          RETURNING id, showtime_id, seat_id, status, hold_token, hold_expires_at`,
-        [showtimeId, seatId, holdToken]
+        [showtimeId, seatId, holdToken, holdTtlSeconds]
       );
 
       if (res.rowCount > 0) {

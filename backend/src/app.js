@@ -11,6 +11,7 @@ import holdRoutes from "./routes/hold.routes.js";
 import bookingRoutes from "./routes/booking.routes.js";
 import paymentRoutes from "./routes/payment.routes.js";
 import otpRoutes from "./routes/otp.routes.js";
+import { startJobs } from "./jobs/start-jobs.js";
 
 dotenv.config();
 
@@ -62,6 +63,7 @@ const PORT = process.env.PORT || 5001;
 if (process.env.NODE_ENV !== 'test' && process.env.RUN_DIRECT !== 'false') {
   app.listen(PORT, () => {
     console.log(`CinemaSeat backend running on port ${PORT}`);
+    startJobs();
   });
 }
 
