@@ -57,5 +57,16 @@ services:
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
 
+  k6:
+    image: grafana/k6:latest
+    profiles: ["loadtest"]
+    volumes:
+      - ./tests/load:/scripts:ro
+      - ./tests/load/results:/scripts/results
+    environment:
+      BASE_URL: http://nginx:80
+    networks:
+      - default
+
 volumes:
   postgres_data:
