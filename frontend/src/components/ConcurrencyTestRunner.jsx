@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { X, Zap, ShieldCheck, AlertCircle, Play, CheckCircle, RefreshCw, Clock } from 'lucide-react';
+import { API, url, apiFetch } from '../api/contracts.js';
 
 export default function ConcurrencyTestRunner({ showtimeId = 'st_800', onClose, onRefreshSeatMap }) {
   const [targetSeat, setTargetSeat] = useState('F12');
@@ -22,13 +23,12 @@ export default function ConcurrencyTestRunner({ showtimeId = 'st_800', onClose, 
     // Fire 100 concurrent POST /holds requests simultaneously
     for (let i = 0; i < CONCURRENCY_COUNT; i++) {
       requests.push(
-        fetch('/holds', {
+        apiFetch(API.hold, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
+          body: {
             showtime_id: showtimeId,
             seat_id: targetSeat
-          })
+          }
         }).then(async (res) => {
           const body = await res.json();
           return { status: res.status, body };
@@ -81,10 +81,9 @@ export default function ConcurrencyTestRunner({ showtimeId = 'st_800', onClose, 
 
     log(`1. Requesting seat hold for seat ${targetSeat}...`);
     try {
-      const holdRes = await fetch('/holds', {
+      const holdRes = await apiFetch(API.hold, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ showtime_id: showtimeId, seat_id: targetSeat })
+        body: { showtime_id: showtimeId, seat_id: targetSeat }
       });
       const holdData = await holdRes.json();
 
@@ -101,7 +100,7 @@ export default function ConcurrencyTestRunner({ showtimeId = 'st_800', onClose, 
       let ticks = 0;
       const interval = setInterval(async () => {
         ticks++;
-        const mapRes = await fetch(`/api/showtimes/${showtimeId}/seats`);
+        const mapRes = await apiFetch(API.showtimeSeats(showtimeId));
         const mapData = await mapRes.json();
         const seatObj = mapData.seats.find((s) => s.seatId === targetSeat);
 
@@ -110,10 +109,9 @@ export default function ConcurrencyTestRunner({ showtimeId = 'st_800', onClose, 
           log(`4. SUCCESS! Seat ${targetSeat} expired and returned to AVAILABLE status.`);
           log(`5. Attempting re-booking by secondary user...`);
 
-          const newHoldRes = await fetch('/holds', {
+          const newHoldRes = await apiFetch(API.hold, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ showtime_id: showtimeId, seat_id: targetSeat })
+            body: { showtime_id: showtimeId, seat_id: targetSeat }
           });
           if (newHoldRes.ok) {
             log(`6. SUCCESS! Secondary user acquired hold on seat ${targetSeat}. Scenario B PASSED.`);

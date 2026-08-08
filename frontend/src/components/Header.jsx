@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Film, ShieldCheck, Zap, Activity, Clock } from 'lucide-react';
+import { API, url, apiFetch } from '../api/contracts.js';
 
 export default function Header({ onOpenTestRunner, activeHold }) {
   const [healthStatus, setHealthStatus] = useState('checking');
@@ -8,7 +9,7 @@ export default function Header({ onOpenTestRunner, activeHold }) {
   useEffect(() => {
     const checkHealth = async () => {
       try {
-        const res = await fetch('/health');
+        const res = await apiFetch(API.health);
         if (res.ok) {
           setHealthStatus('healthy');
         } else {
@@ -50,7 +51,7 @@ export default function Header({ onOpenTestRunner, activeHold }) {
           <div className="flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-md bg-slate-800 border border-slate-700">
             <Activity className={`w-3.5 h-3.5 ${healthStatus === 'healthy' ? 'text-emerald-400 animate-pulse' : 'text-red-400'}`} />
             <span className="text-slate-300 font-mono">
-              /health: {healthStatus === 'healthy' ? '200 OK' : 'OFFLINE'}
+              /api/health: {healthStatus === 'healthy' ? '200 OK' : 'OFFLINE'}
             </span>
           </div>
 

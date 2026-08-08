@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { X, Phone, Lock, CreditCard, CheckCircle2, AlertTriangle, RefreshCw, Zap } from 'lucide-react';
+import { API, url, apiFetch } from '../api/contracts.js';
 
 export default function CheckoutModal({
   activeHold,
@@ -27,10 +28,9 @@ export default function CheckoutModal({
     setOtpLoading(true);
     setOtpError('');
     try {
-      const res = await fetch('/api/otp/send', {
+      const res = await apiFetch(API.otpSend, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone, ref: `ref_${Date.now()}` })
+        body: { phone, ref: `ref_${Date.now()}` },
       });
       const data = await res.json();
       if (res.ok) {
@@ -54,24 +54,22 @@ export default function CheckoutModal({
     setOtpLoading(true);
     setOtpError('');
     try {
-      const res = await fetch('/api/otp/verify', {
+      const res = await apiFetch(API.otpVerify, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ref: otpRef || `ref_${Date.now()}`, code: otpCode })
+        body: { ref: otpRef || `ref_${Date.now()}`, code: otpCode },
       });
       const data = await res.json();
       if (res.ok && data.success) {
         setOtpVerified(true);
         // Create initial booking
-        const bookingRes = await fetch('/api/bookings', {
+        const bookingRes = await apiFetch(API.bookingCreate, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
+          body: {
             showtime_id: activeHold.showtimeId,
             seat_id: activeHold.seatId,
             hold_token: activeHold.holdToken,
-            phone
-          })
+            phone,
+          },
         });
         const bookingData = await bookingRes.json();
         if (bookingRes.ok && bookingData.data) {
@@ -107,14 +105,14 @@ export default function CheckoutModal({
     }
 
     try {
-      const chargeRes = await fetch('/charge', {
+      const chargeRes = await apiFetch(API.paymentCharge, {
         method: 'POST',
         headers,
-        body: JSON.stringify({
+        body: {
           booking_ref: bookingRef,
           amount: 450,
-          currency: 'BDT'
-        })
+          currency: 'BDT',
+        },
       });
 
       const chargeData = await chargeRes.json();
@@ -125,7 +123,7 @@ export default function CheckoutModal({
       const pollInterval = setInterval(async () => {
         attempts++;
         try {
-          const checkRes = await fetch(`/api/bookings/${bookingRef}`);
+          const checkRes = await apiFetch(API.bookingStatus(bookingRef));
           const checkData = await checkRes.json();
           if (checkData.data && checkData.data.status === 'CONFIRMED') {
             clearInterval(pollInterval);

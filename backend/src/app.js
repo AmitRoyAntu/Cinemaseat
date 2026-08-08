@@ -12,6 +12,7 @@ import bookingRoutes from "./routes/booking.routes.js";
 import paymentRoutes from "./routes/payment.routes.js";
 import paymentCallbackRoutes from "./routes/payment-callback.routes.js";
 import otpRoutes from "./routes/otp.routes.js";
+import { errorHandler, requestLogger } from "./middleware/index.js";
 import { startJobs } from "./jobs/start-jobs.js";
 
 dotenv.config();
@@ -23,6 +24,7 @@ app.use(helmet({
 }));
 app.use(cors());
 app.use(express.json());
+app.use(requestLogger);
 
 // Health check endpoints (Independent of DB / Gateway)
 app.get(["/health", "/api/health"], (req, res) => {
@@ -62,6 +64,14 @@ app.use("/api", paymentCallbackRoutes);
 app.use("/api", paymentRoutes);
 app.use("/", paymentRoutes);
 app.use("/api", otpRoutes);
+
+// Last-resort error handler — must be registered AFTER all routes
+app.use(errorHandler);
+
+// Catch-all for unmatched routes so the response is JSON, not HTML 404
+app.use((req, res) => {
+  res.status(404).json({ success: false, error: `Route not found: ${req.method} ${req.url}` });
+});
 
 const PORT = process.env.PORT || 5001;
 
