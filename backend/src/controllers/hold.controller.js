@@ -11,24 +11,24 @@ import { holdSeat } from "../services/hold.service.js";
  */
 export async function createHold(req, res) {
   try {
-    const { showtime_id, seat_id } = req.body || {};
-    const showtimeId = Number(showtime_id);
-    const seatId = Number(seat_id);
+    const { showtime_id, seat_id, showtimeId, seatId } = req.body || {};
+    const targetShowtime = Number(showtime_id || showtimeId);
+    const targetSeat = seat_id !== undefined ? seat_id : seatId;
 
-    if (!Number.isInteger(showtimeId) || showtimeId <= 0) {
+    if (!Number.isInteger(targetShowtime) || targetShowtime <= 0) {
       return res.status(400).json({
         error: "INVALID_SHOWTIME_ID",
         message: "showtime_id must be a positive integer.",
       });
     }
-    if (!Number.isInteger(seatId) || seatId <= 0) {
+    if (targetSeat === undefined || targetSeat === null || targetSeat === "") {
       return res.status(400).json({
         error: "INVALID_SEAT_ID",
-        message: "seat_id must be a positive integer.",
+        message: "seat_id is required.",
       });
     }
 
-    const hold = await holdSeat({ showtimeId, seatId });
+    const hold = await holdSeat({ showtimeId: targetShowtime, seatId: targetSeat });
     return res.status(201).json(hold);
   } catch (error) {
     if (error.code === "SEAT_UNAVAILABLE") {

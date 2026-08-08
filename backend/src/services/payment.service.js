@@ -90,7 +90,7 @@ export async function initiatePayment({ bookingId }) {
 
 export const paymentService = {
   initiateCharge: async ({ bookingRef, amount, currency = 'BDT', headers = {}, callbackUrlOverride }) => {
-    const booking = bookingRepository.getBookingByRef(bookingRef);
+    const booking = await bookingRepository.getBookingByRef(bookingRef);
     if (!booking) {
       throw new Error("BOOKING_NOT_FOUND");
     }

@@ -96,12 +96,12 @@ export default function App() {
 
       const data = await res.json();
 
-      if (res.ok && data.success) {
+      if (res.ok && (data.success || data.hold_id || data.holdToken)) {
         setActiveHold({
           showtimeId: selectedShowtime.id,
           seatId: selectedSeat,
-          holdToken: data.data.holdToken,
-          expiresAt: data.data.expiresAt
+          holdToken: data.holdToken || data.hold_id || data.data?.holdToken,
+          expiresAt: data.expiresAt || data.expires_at || data.data?.expiresAt
         });
         fetchSeatMap();
         setShowCheckoutModal(true);

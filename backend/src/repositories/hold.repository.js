@@ -33,7 +33,12 @@ export async function createSeatHold({
       updated_at = NOW()
     WHERE
       showtime_id = $3
-      AND seat_id = $4
+      AND (
+        seat_id = CASE
+          WHEN $4 ~ '^[0-9]+$' THEN $4::integer
+          ELSE (SELECT id FROM seats WHERE (row_label || seat_number::text) = $4 LIMIT 1)
+        END
+      )
       AND (
         status = 'AVAILABLE'
         OR (
@@ -53,7 +58,7 @@ export async function createSeatHold({
     holdToken,
     holdTtlSeconds,
     showtimeId,
-    seatId,
+    String(seatId),
   ]);
   return result.rows[0] ?? null;
 }

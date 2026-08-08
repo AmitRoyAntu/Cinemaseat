@@ -1,4 +1,5 @@
 import { createBooking } from "../services/booking.service.js";
+import { getBookingByRef } from "../repositories/booking.repository.js";
 
 /**
  * POST /api/bookings
@@ -9,21 +10,47 @@ import { createBooking } from "../services/booking.service.js";
  */
 export async function createBookingController(req, res) {
   try {
-    const { name, phone, showtime_id, hold_ids } = req.body;
+    let { name, phone, showtime_id, showtimeId, hold_ids, hold_token, holdToken } = req.body || {};
+    
+    name = name || "Guest Customer";
+    phone = phone || "01712345678";
+    const targetShowtime = Number(showtime_id || showtimeId);
+
+    let targetHoldIds = hold_ids;
+    if (!targetHoldIds && (hold_token || holdToken)) {
+      targetHoldIds = [hold_token || holdToken];
+    }
 
     const result = await createBooking({
       name,
       phone,
-      showtimeId: Number(showtime_id),
-      holdIds: hold_ids,
+      showtimeId: targetShowtime,
+      holdIds: targetHoldIds,
     });
 
+    const bookingRef = result.booking.booking_ref;
+
     return res.status(201).json({
+      success: true,
       booking_id: Number(result.booking.id),
-      booking_ref: result.booking.booking_ref,
+      booking_ref: bookingRef,
+      bookingRef: bookingRef,
       showtime_id: Number(result.booking.showtime_id),
       status: result.booking.status,
       total_amount: Number(result.booking.total_amount),
+      data: {
+        id: Number(result.booking.id),
+        bookingRef: bookingRef,
+        booking_ref: bookingRef,
+        showtimeId: Number(result.booking.showtime_id),
+        status: result.booking.status,
+        totalAmount: Number(result.booking.total_amount),
+        seats: result.seats.map((seat) => ({
+          show_seat_id: Number(seat.id),
+          seat_id: Number(seat.seat_id),
+          label: `${seat.row_label}${seat.seat_number}`,
+        })),
+      },
       seats: result.seats.map((seat) => ({
         show_seat_id: Number(seat.id),
         seat_id: Number(seat.seat_id),
@@ -66,5 +93,40 @@ export async function createBookingController(req, res) {
       error: "INTERNAL_SERVER_ERROR",
       message: "Failed to create booking.",
     });
+  }
+}
+
+/**
+ * GET /api/bookings/:bookingRef
+ *
+ * Query booking status by booking_ref for payment verification polling.
+ */
+export async function getBookingByRefController(req, res) {
+  try {
+    const { bookingRef } = req.params;
+    if (!bookingRef) {
+      return res.status(400).json({ success: false, error: "bookingRef is required" });
+    }
+
+    const booking = await getBookingByRef(bookingRef);
+    if (!booking) {
+      return res.status(404).json({ success: false, error: "Booking not found" });
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        id: Number(booking.id),
+        bookingRef: booking.booking_ref,
+        booking_ref: booking.booking_ref,
+        showtimeId: Number(booking.showtime_id),
+        status: booking.status,
+        totalAmount: Number(booking.total_amount),
+        createdAt: booking.created_at
+      }
+    });
+  } catch (error) {
+    console.error("Failed to fetch booking by ref:", error);
+    return res.status(500).json({ success: false, error: "Internal server error" });
   }
 }

@@ -29,10 +29,21 @@ export async function holdSeat({ showtimeId, seatId }) {
   }
 
   return {
+    success: true,
     hold_id: hold.hold_token,
+    holdToken: hold.hold_token,
     showtime_id: Number(hold.showtime_id),
+    showtimeId: Number(hold.showtime_id),
     seat_id: Number(hold.seat_id),
+    seatId: seatId,
     status: hold.status,
     expires_at: hold.hold_expires_at,
+    expiresAt: hold.hold_expires_at,
+    data: {
+      holdToken: hold.hold_token,
+      expiresAt: hold.hold_expires_at,
+      seatId: seatId,
+      showtimeId: Number(hold.showtime_id)
+    }
   };
 }

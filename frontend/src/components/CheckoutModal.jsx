@@ -72,8 +72,9 @@ export default function CheckoutModal({
           },
         });
         const bookingData = await bookingRes.json();
-        if (bookingRes.ok && bookingData.data) {
-          setBookingRef(bookingData.data.bookingRef);
+        if (bookingRes.ok && (bookingData.data || bookingData.booking_ref || bookingData.bookingRef)) {
+          const ref = bookingData.booking_ref || bookingData.bookingRef || bookingData.data?.bookingRef || bookingData.data?.booking_ref;
+          setBookingRef(ref);
           setStep('payment');
         } else {
           setOtpError(bookingData.error || 'Failed to create booking');

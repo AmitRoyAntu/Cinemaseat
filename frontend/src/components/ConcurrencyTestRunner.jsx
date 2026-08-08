@@ -46,7 +46,7 @@ export default function ConcurrencyTestRunner({ showtimeId = 'st_800', onClose, 
     let errorCount = 0;
 
     results.forEach((r) => {
-      if (r.status === 201 && r.body && r.body.success) {
+      if (r.status === 201 && r.body && (r.body.success || r.body.hold_id || r.body.holdToken)) {
         successCount++;
       } else if (r.status === 409) {
         rejectedCount++;
