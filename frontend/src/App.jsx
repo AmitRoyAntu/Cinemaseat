@@ -5,6 +5,7 @@ import SeatMap from './components/SeatMap.jsx';
 import CheckoutModal from './components/CheckoutModal.jsx';
 import BookingConfirmation from './components/BookingConfirmation.jsx';
 import ConcurrencyTestRunner from './components/ConcurrencyTestRunner.jsx';
+import { API, apiFetch } from './api/contracts.js';
 
 export default function App() {
   const [movies, setMovies] = useState([]);
@@ -27,14 +28,14 @@ export default function App() {
   useEffect(() => {
     const fetchMovies = async () => {
       try {
-        const res = await fetch('/api/movies');
+        const res = await apiFetch(API.movies);
         const data = await res.json();
         if (data.data && data.data.length > 0) {
           setMovies(data.data);
-          setSelectedMovie(data.data[0]); // Default to Spider-Man
+          setSelectedMovie(data.data[0]); // Default to first movie
         }
       } catch (err) {
-        console.error('Error fetching movies:', err);
+        console.warn('Movies fetch failed:', err.message);
       }
     };
     fetchMovies();
@@ -45,14 +46,14 @@ export default function App() {
     if (!selectedMovie) return;
     const fetchShowtimes = async () => {
       try {
-        const res = await fetch(`/api/movies/${selectedMovie.id}/showtimes`);
+        const res = await apiFetch(API.movieShowtimes(selectedMovie.id));
         const data = await res.json();
         if (data.data && data.data.length > 0) {
           setShowtimes(data.data);
           setSelectedShowtime(data.data[0]);
         }
       } catch (err) {
-        console.error('Error fetching showtimes:', err);
+        console.warn('Showtimes fetch failed:', err.message);
       }
     };
     fetchShowtimes();
@@ -62,13 +63,13 @@ export default function App() {
   const fetchSeatMap = useCallback(async () => {
     if (!selectedShowtime) return;
     try {
-      const res = await fetch(`/api/showtimes/${selectedShowtime.id}/seats`);
+      const res = await apiFetch(API.showtimeSeats(selectedShowtime.id));
       const data = await res.json();
       if (data.seats) {
         setSeats(data.seats);
       }
     } catch (err) {
-      console.error('Error fetching seat map:', err);
+      console.warn('Seat map fetch failed:', err.message);
     }
   }, [selectedShowtime]);
 
@@ -85,13 +86,12 @@ export default function App() {
     setHoldError('');
 
     try {
-      const res = await fetch('/holds', {
+      const res = await apiFetch(API.hold, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        body: {
           showtime_id: selectedShowtime.id,
-          seat_id: selectedSeat
-        })
+          seat_id: selectedSeat,
+        },
       });
 
       const data = await res.json();
