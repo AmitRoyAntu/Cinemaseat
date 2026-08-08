@@ -1,0 +1,6 @@
+{
+  "name": "CinemaSeat",
+  "description": "Scalable movie ticket booking platform designed for concurrency and zero seat overselling.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
