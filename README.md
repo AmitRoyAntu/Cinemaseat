@@ -222,6 +222,135 @@ curl http://localhost:8080/api/showtimes/1/seats | jq '.seats[] | select(.label=
 | `HOLD_TTL_SECONDS`          | `120`   | Lifetime of a fresh hold before it becomes reclaimable.         |
 | `HOLD_CLEANUP_INTERVAL_MS`  | `5000`  | How often the sweeper runs (housekeeping only — not correctness). |
 
+## API — Create Booking
+
+A booking **consumes** one or more hold tokens and produces a `PENDING` booking. The seat status is **not** changed here — it stays `HELD` until a successful payment callback transitions it to `BOOKED`. This prevents an unpaid booking from permanently locking a seat.
+
+### Request
+
+```http
+POST /api/bookings
+Content-Type: application/json
+
+{
+  "name": "Amit",
+  "phone": "01XXXXXXXXX",
+  "showtime_id": 1,
+  "hold_ids": [
+    "11111111-2222-3333-4444-555555555555"
+  ]
+}
+```
+
+### Success response — `201 Created`
+
+```json
+{
+  "booking_id": 1,
+  "booking_ref": "BK-1786181460775-8KKFCC",
+  "showtime_id": 1,
+  "status": "PENDING",
+  "total_amount": 450,
+  "seats": [
+    {
+      "show_seat_id": 241,
+      "seat_id": 1,
+      "label": "A1"
+    }
+  ]
+}
+```
+
+### Error responses
+
+| Status | `error`              | When                                                                       |
+| ------ | -------------------- | -------------------------------------------------------------------------- |
+| `400`  | `INVALID_USER`       | `name` or `phone` missing.                                                 |
+| `400`  | `INVALID_SHOWTIME_ID`| `showtime_id` is not a positive integer.                                   |
+| `400`  | `INVALID_HOLDS`      | `hold_ids` is missing or empty.                                            |
+| `409`  | `INVALID_HOLD`       | One or more hold tokens do not exist, are not `HELD`, or have already been consumed by a previous booking. |
+| `409`  | `HOLD_EXPIRED`       | One or more hold tokens exist but `hold_expires_at <= NOW()`.             |
+| `500`  | `INTERNAL_SERVER_ERROR` | Transaction rolled back unexpectedly (e.g. DB outage).                  |
+
+### Transactional contract
+
+The booking is created inside a single PostgreSQL transaction:
+
+```
+BEGIN
+  ├── INSERT user (name, phone)
+  ├── SELECT … FOR UPDATE the held seats matching hold_token = ANY($)
+  │     AND NOT EXISTS (booking_seats row for that show_seat_id)
+  ├── validate every seat is HELD and not expired
+  ├── INSERT bookings (status='PENDING', total_amount = seats × 450)
+  └── INSERT booking_seats for each seat
+COMMIT
+```
+
+If any step fails, the whole transaction is rolled back. You never end up with a `bookings` row and no `booking_seats`.
+
+### Duplicate-hold guard
+
+The `NOT EXISTS … FROM booking_seats` subquery in the locked SELECT is the key. Once a hold has been attached to a `booking_seats` row, the same hold token cannot be used to create a second booking — the row is filtered out, the result length doesn't match `holdIds.length`, and the service returns `INVALID_HOLD`.
+
+### Design rule — seat stays HELD
+
+This is the most important behavioural contract of Phase 6:
+
+```
+HELD ─── POST /api/bookings ───▶ HELD  (a PENDING booking is attached)
+HELD ─── POST /api/payments + gateway callback SUCCEEDED ───▶ BOOKED
+HELD ─── hold_expires_at <= NOW() ───▶ AVAILABLE  (atomic reclaim or sweeper)
+```
+
+A user can therefore walk away from a `PENDING` booking. The seat stays `HELD` for the lifetime of the hold (default 120s), and then either the sweeper or the next `POST /api/holds` reclaims it. The booking row remains `PENDING` and is later transitioned to `CONFIRMED` / `CANCELLED` by the payment callback (Phase 7).
+
+### Reproducing the hold → booking flow
+
+```bash
+# 1. Reset the seat and create a hold
+bash tests/load/reset_seat.sh 1 1
+HOLD=$(curl -s -X POST http://localhost:8080/api/holds \
+  -H "Content-Type: application/json" \
+  -d '{"showtime_id": 1, "seat_id": 1}')
+HOLD_ID=$(echo "$HOLD" | jq -r .hold_id)
+
+# 2. Create a booking from the hold
+curl -s -X POST http://localhost:8080/api/bookings \
+  -H "Content-Type: application/json" \
+  -d "{
+    \"name\": \"Amit\",
+    \"phone\": \"01XXXXXXXXX\",
+    \"showtime_id\": 1,
+    \"hold_ids\": [\"$HOLD_ID\"]
+  }"
+# -> 201 { "booking_id": 1, "booking_ref": "BK-...", "status": "PENDING", "total_amount": 450, "seats": [...] }
+
+# 3. Verify the seat is still HELD (design rule)
+curl -s http://localhost:8080/api/showtimes/1/seats | jq '.seats[] | select(.label=="A1")'
+# -> { "status": "HELD", "hold_expires_at": "...+120s" }
+
+# 4. Try to reuse the same hold_id — must fail
+curl -s -X POST http://localhost:8080/api/bookings \
+  -H "Content-Type: application/json" \
+  -d "{ \"name\": \"X\", \"phone\": \"01X\", \"showtime_id\": 1, \"hold_ids\": [\"$HOLD_ID\"] }"
+# -> 409 INVALID_HOLD
+```
+
+DB state after a successful booking:
+
+```bash
+docker compose exec postgres psql -U cinemaseat -d cinemaseat -c \
+  "SELECT id, booking_ref, status, total_amount FROM bookings;"
+#  id | booking_ref            | status  | total_amount
+#  1  | BK-1786181460775-8KKFCC | PENDING | 450.00
+
+docker compose exec postgres psql -U cinemaseat -d cinemaseat -c \
+  "SELECT booking_id, show_seat_id, price FROM booking_seats;"
+#  booking_id | show_seat_id | price
+#  1          | 241          | 450.00
+```
+
 ## Seat Lifecycle
 
 ```

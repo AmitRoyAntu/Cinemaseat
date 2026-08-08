@@ -1,36 +1,70 @@
-import { bookingService } from '../services/booking.service.js';
+import { createBooking } from "../services/booking.service.js";
 
-export const bookingController = {
-  createBooking: async (req, res) => {
-    const { showtime_id, seat_id, hold_token, phone, name, showtimeId, seatId, holdToken } = req.body;
-    
-    const targetShowtime = showtime_id || showtimeId;
-    const targetSeat = seat_id || seatId;
-    const targetHoldToken = hold_token || holdToken;
+/**
+ * POST /api/bookings
+ *
+ * Consume one or more hold tokens and produce a PENDING booking.
+ * The seat status remains HELD — only a successful payment callback
+ * will transition HELD -> BOOKED.
+ */
+export async function createBookingController(req, res) {
+  try {
+    const { name, phone, showtime_id, hold_ids } = req.body;
 
-    if (!targetShowtime || !targetSeat || !targetHoldToken) {
-      return res.status(400).json({ success: false, error: "showtime_id, seat_id, and hold_token are required" });
-    }
+    const result = await createBooking({
+      name,
+      phone,
+      showtimeId: Number(showtime_id),
+      holdIds: hold_ids,
+    });
 
-    try {
-      const booking = await bookingService.createBooking({
-        showtimeId: targetShowtime,
-        seatId: targetSeat,
-        holdToken: targetHoldToken,
-        userPhone: phone || '01700000000',
-        userName: name || 'Guest User'
+    return res.status(201).json({
+      booking_id: Number(result.booking.id),
+      booking_ref: result.booking.booking_ref,
+      showtime_id: Number(result.booking.showtime_id),
+      status: result.booking.status,
+      total_amount: Number(result.booking.total_amount),
+      seats: result.seats.map((seat) => ({
+        show_seat_id: Number(seat.id),
+        seat_id: Number(seat.seat_id),
+        label: `${seat.row_label}${seat.seat_number}`,
+      })),
+    });
+  } catch (error) {
+    if (error.code === "INVALID_USER") {
+      return res.status(400).json({
+        error: "INVALID_USER",
+        message: "Name and phone are required.",
       });
-      res.status(201).json({ success: true, data: booking });
-    } catch (err) {
-      res.status(400).json({ success: false, error: err.message });
     }
-  },
-
-  getBooking: (req, res) => {
-    const booking = bookingService.getBookingByRef(req.params.bookingRef);
-    if (!booking) {
-      return res.status(404).json({ success: false, error: "Booking not found" });
+    if (error.code === "INVALID_SHOWTIME_ID") {
+      return res.status(400).json({
+        error: "INVALID_SHOWTIME_ID",
+        message: "Invalid showtime.",
+      });
     }
-    res.json({ success: true, data: booking });
+    if (error.code === "INVALID_HOLDS") {
+      return res.status(400).json({
+        error: "INVALID_HOLDS",
+        message: "At least one hold is required.",
+      });
+    }
+    if (error.code === "INVALID_HOLD") {
+      return res.status(409).json({
+        error: "INVALID_HOLD",
+        message: "One or more seat holds are no longer valid.",
+      });
+    }
+    if (error.code === "HOLD_EXPIRED") {
+      return res.status(409).json({
+        error: "HOLD_EXPIRED",
+        message: "One or more seat holds have expired.",
+      });
+    }
+    console.error("Failed to create booking:", error);
+    return res.status(500).json({
+      error: "INTERNAL_SERVER_ERROR",
+      message: "Failed to create booking.",
+    });
   }
-};
+}
