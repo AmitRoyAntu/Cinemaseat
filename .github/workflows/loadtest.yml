@@ -1,0 +1,49 @@
+name: Load test (Scenario A)
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 2 * * 0' # weekly Sunday 02:00 UTC
+  push:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - 'tests/load/**'
+      - 'docker-compose.yml'
+
+jobs:
+  scenario-a:
+    name: Scenario A - 100 concurrent holds
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Bring up the stack
+        run: docker compose up -d postgres backend nginx
+
+      - name: Wait for backend health
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fs http://localhost:8080/health; then
+              echo "Backend healthy"; exit 0
+            fi
+            sleep 2
+          done
+          echo "Backend never became healthy"; exit 1
+
+      - name: Reset seat to AVAILABLE
+        run: |
+          docker compose exec -T postgres psql -U cinemaseat -d cinemaseat \
+            -c "UPDATE show_seats SET status='AVAILABLE', hold_token=NULL, hold_expires_at=NULL WHERE showtime_id=1 AND seat_id=1;"
+
+      - name: Run k6 Scenario A
+        run: docker compose --profile loadtest run --rm k6 run /scripts/scenario-a.js
+
+      - name: Upload k6 results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: k6-results
+          path: tests/load/results/
