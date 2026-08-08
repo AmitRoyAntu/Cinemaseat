@@ -7,10 +7,13 @@ import pool from "./config/database.js";
 import movieRoutes from "./routes/movie.routes.js";
 import showtimeRoutes from "./routes/showtime.routes.js";
 import seatRoutes from "./routes/seat.routes.js";
+import holdRoutes from "./routes/hold.routes.js";
 import bookingRoutes from "./routes/booking.routes.js";
 import paymentRoutes from "./routes/payment.routes.js";
+import paymentCallbackRoutes from "./routes/payment-callback.routes.js";
 import otpRoutes from "./routes/otp.routes.js";
 import { errorHandler, requestLogger } from "./middleware/index.js";
+import { startJobs } from "./jobs/start-jobs.js";
 
 dotenv.config();
 
@@ -50,12 +53,17 @@ app.use("/api/movies", movieRoutes);
 app.use("/api", showtimeRoutes);
 app.use("/api", seatRoutes);
 app.use("/", seatRoutes);
+app.use("/api", holdRoutes);
 app.use("/api", bookingRoutes);
 app.use("/", bookingRoutes);
 app.use("/api/payments", paymentRoutes);
+
+// Phase 8 — gateway -> backend callback.
+// Mounted at /api so the route file owns its full path: POST /api/payments/callback.
+app.use("/api", paymentCallbackRoutes);
 app.use("/api", paymentRoutes);
 app.use("/", paymentRoutes);
-app.use("/api/otp", otpRoutes);
+app.use("/api", otpRoutes);
 
 // Last-resort error handler — must be registered AFTER all routes
 app.use(errorHandler);
@@ -70,6 +78,7 @@ const PORT = process.env.PORT || 5001;
 if (process.env.NODE_ENV !== 'test' && process.env.RUN_DIRECT !== 'false') {
   app.listen(PORT, () => {
     console.log(`CinemaSeat backend running on port ${PORT}`);
+    startJobs();
   });
 }
 

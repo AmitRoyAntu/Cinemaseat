@@ -1,9 +1,8 @@
-import express from 'express';
-import { bookingController } from '../controllers/booking.controller.js';
+import express from "express";
+import { createBookingController } from "../controllers/booking.controller.js";
 
 const router = express.Router();
 
-router.post('/bookings', bookingController.createBooking);
-router.get('/bookings/:bookingRef', bookingController.getBooking);
+router.post("/bookings", createBookingController);
 
 export default router;

@@ -1,24 +1,51 @@
-import { otpService } from '../services/otp.service.js';
+import { sendOtp, verifyOtp } from "../services/gateway.service.js";
 
-export const otpController = {
-  send: async (req, res) => {
+export async function sendOtpController(req, res) {
+  try {
     const { phone, ref } = req.body;
-    if (!phone) {
-      return res.status(400).json({ success: false, error: "Phone number is required" });
+    if (!phone || !ref) {
+      return res.status(400).json({
+        error: "INVALID_REQUEST",
+        message: "phone and ref are required.",
+      });
     }
-    const result = await otpService.sendOtp(phone, ref);
-    res.status(202).json(result);
-  },
+    await sendOtp({ phone, ref });
+    return res.status(202).json({
+      status: "PENDING",
+    });
+  } catch (error) {
+    console.error("OTP send failed:", error);
+    return res.status(502).json({
+      error: "OTP_SERVICE_UNAVAILABLE",
+      message: "Unable to send OTP.",
+    });
+  }
+}
 
-  verify: async (req, res) => {
+export async function verifyOtpController(req, res) {
+  try {
     const { ref, code } = req.body;
     if (!ref || !code) {
-      return res.status(400).json({ success: false, error: "ref and code are required" });
+      return res.status(400).json({
+        error: "INVALID_REQUEST",
+        message: "ref and code are required.",
+      });
     }
-    const result = await otpService.verifyOtp(ref, code);
-    if (!result.success) {
-      return res.status(400).json(result);
+    const result = await verifyOtp({ ref, code });
+    if (!result.verified) {
+      return res.status(400).json({
+        verified: false,
+        message: "Invalid OTP.",
+      });
     }
-    res.status(200).json(result);
+    return res.status(200).json({
+      verified: true,
+    });
+  } catch (error) {
+    console.error("OTP verification failed:", error);
+    return res.status(502).json({
+      error: "OTP_SERVICE_UNAVAILABLE",
+      message: "OTP service unavailable.",
+    });
   }
-};
+}
