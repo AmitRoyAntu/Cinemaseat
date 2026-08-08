@@ -1,4 +1,46 @@
 import { paymentService } from '../services/payment.service.js';
+import { initiatePayment } from '../services/payment.service.js';
+
+/**
+ * Phase 7 — POST /api/payments
+ *
+ * Initiates the gateway charge for an existing PENDING booking.
+ * Returns 202 Accepted the moment the gateway acknowledges receipt.
+ * The real verdict (SUCCEEDED / FAILED) arrives asynchronously via
+ * POST /api/payments/callback (Phase 8).
+ */
+export async function createPaymentController(req, res) {
+  try {
+    const bookingId = Number(req.body.booking_id);
+    if (!Number.isInteger(bookingId) || bookingId <= 0) {
+      return res.status(400).json({
+        error: "INVALID_BOOKING_ID",
+        message: "booking_id must be a positive integer.",
+      });
+    }
+
+    const payment = await initiatePayment({ bookingId });
+    return res.status(202).json(payment);
+  } catch (error) {
+    if (error.code === "BOOKING_NOT_FOUND") {
+      return res.status(404).json({
+        error: "BOOKING_NOT_FOUND",
+        message: "Booking not found.",
+      });
+    }
+    if (error.code === "INVALID_BOOKING_STATUS") {
+      return res.status(409).json({
+        error: "INVALID_BOOKING_STATUS",
+        message: "Booking is not available for payment.",
+      });
+    }
+    console.error("Payment initiation failed:", error);
+    return res.status(500).json({
+      error: "INTERNAL_SERVER_ERROR",
+      message: "Failed to initiate payment.",
+    });
+  }
+}
 
 export const paymentController = {
   charge: async (req, res) => {

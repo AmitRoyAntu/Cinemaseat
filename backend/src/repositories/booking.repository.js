@@ -189,6 +189,30 @@ export async function getBookingByRef(bookingRef) {
 }
 
 /**
+ * Read-side helper used by the payment service to look up an existing
+ * booking by its numeric id (Phase 7 — POST /api/payments).
+ */
+export async function findBookingById(bookingId) {
+  const result = await pool.query(
+    `
+    SELECT
+      id,
+      booking_ref,
+      user_id,
+      showtime_id,
+      status,
+      total_amount,
+      created_at,
+      updated_at
+    FROM bookings
+    WHERE id = $1;
+    `,
+    [bookingId]
+  );
+  return result.rows[0] ?? null;
+}
+
+/**
  * Legacy object-style export. Kept so the existing payment service
  * (which imports `bookingRepository.getBookingByRef`) keeps working.
  * New code should call the named function exports directly.

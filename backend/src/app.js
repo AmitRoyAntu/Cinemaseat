@@ -10,6 +10,7 @@ import seatRoutes from "./routes/seat.routes.js";
 import holdRoutes from "./routes/hold.routes.js";
 import bookingRoutes from "./routes/booking.routes.js";
 import paymentRoutes from "./routes/payment.routes.js";
+import paymentCallbackRoutes from "./routes/payment-callback.routes.js";
 import otpRoutes from "./routes/otp.routes.js";
 import { startJobs } from "./jobs/start-jobs.js";
 
@@ -54,9 +55,13 @@ app.use("/api", holdRoutes);
 app.use("/api", bookingRoutes);
 app.use("/", bookingRoutes);
 app.use("/api/payments", paymentRoutes);
+
+// Phase 8 — gateway -> backend callback.
+// Mounted at /api so the route file owns its full path: POST /api/payments/callback.
+app.use("/api", paymentCallbackRoutes);
 app.use("/api", paymentRoutes);
 app.use("/", paymentRoutes);
-app.use("/api/otp", otpRoutes);
+app.use("/api", otpRoutes);
 
 const PORT = process.env.PORT || 5001;
 
