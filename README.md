@@ -351,6 +351,203 @@ docker compose exec postgres psql -U cinemaseat -d cinemaseat -c \
 #  1          | 241          | 450.00
 ```
 
+## API — Initiate Payment (Phase 7)
+
+Once a booking is `PENDING`, the client kicks off the asynchronous payment
+flow against the gateway.
+
+```
+POST /api/payments
+Content-Type: application/json
+
+{ "booking_id": 5 }
+```
+
+Response (always `202 Accepted` — the gateway verdict arrives later on the
+callback endpoint):
+
+```json
+{
+  "payment_id": "3",
+  "booking_id": "5",
+  "status": "PENDING",
+  "gateway_status": 202
+}
+```
+
+Error codes:
+
+| HTTP | error                  | When                                                  |
+|-----:|------------------------|-------------------------------------------------------|
+| 400  | `INVALID_BOOKING_ID`   | `booking_id` missing or not a positive integer.       |
+| 404  | `BOOKING_NOT_FOUND`    | No booking row matches `booking_id`.                  |
+| 409  | `INVALID_BOOKING_STATUS` | Booking is not in `PENDING` (already paid/cancelled). |
+
+Internally, this endpoint:
+
+1. Loads the booking by numeric id and verifies `status = PENDING`.
+2. Generates a gateway-side identifier `pay_<uuid>` and inserts a local
+   `payments` row in `PENDING`.
+3. `POST`s `{ payment_id, booking_ref, callback_url, amount }` to the
+   gateway. The gateway answers `202 PENDING` immediately — we return
+   without waiting for the verdict.
+4. If the gateway transport itself fails (timeout / network), the local
+   payment stays `PENDING`; the booking is **not** marked failed, because
+   no definitive answer has been received.
+
+### Reproducing it
+
+```bash
+# 1. Reset the seat and create a hold
+bash tests/load/reset_seat.sh 1 1
+
+# 2. Hold + book
+curl -X POST http://localhost:8080/api/holds \
+  -H "Content-Type: application/json" \
+  -d '{"showtime_id":1,"seat_id":1}'
+# -> 201 { "hold_id": "..." }
+
+curl -X POST http://localhost:8080/api/bookings \
+  -H "Content-Type: application/json" \
+  -d '{"hold_ids":["..."],"showtime_id":1,"name":"You","phone":"+15550100"}'
+# -> 201 { "booking_id": 5, "status": "PENDING", ... }
+
+# 3. Initiate payment
+curl -X POST http://localhost:8080/api/payments \
+  -H "Content-Type: application/json" \
+  -d '{"booking_id": 5}'
+# -> 202 { "payment_id": "3", "booking_id": "5", "status": "PENDING", "gateway_status": 202 }
+
+# 4. Verify a payment row exists with the gateway id "pay_<uuid>"
+docker compose exec postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+  -c "SELECT id, booking_id, payment_id, status, amount FROM payments;"
+```
+
+The seat remains `HELD` after this step — only the callback transitions it
+to `BOOKED`.
+
+## API — Payment Callback (Phase 8)
+
+The gateway posts the final payment verdict here asynchronously. The same
+callback may be delivered more than once, so the endpoint must be
+idempotent and must always return `200 OK` so the gateway does not retry.
+
+```
+POST /api/payments/callback
+Content-Type: application/json
+
+{
+  "event_id":    "evt-ok-1",
+  "payment_id":  "pay-001",
+  "booking_ref": "BK-1786183727406-BHD10E",
+  "status":      "SUCCEEDED",   // or "FAILED"
+  "amount":      450
+}
+```
+
+Response (always `200`):
+
+```json
+{ "received": true }
+```
+
+The body is enriched with outcome flags when something actually happens:
+
+| Body                          | Meaning                                                         |
+|-------------------------------|-----------------------------------------------------------------|
+| `{"received":true,"processed":true}` | Transition applied (SUCCEEDED → CONFIRMED+BOOKED, FAILED → CANCELLED+AVAILABLE). |
+| `{"received":true,"duplicate":true}` | `event_id` was already recorded; no second processing.        |
+| `{"received":true}`           | Ack-only: missing fields, unknown `status`, or no matching payment. |
+
+Internally:
+
+1. **Idempotency**: every event is inserted into `payment_events` with
+   `ON CONFLICT (event_id) DO NOTHING`. The second delivery of the same
+   `event_id` returns the existing row untouched.
+2. **Lock**: the matching `payments` row is selected and `FOR UPDATE`-locked
+   inside the same transaction, so a concurrent callback for the same
+   booking cannot race.
+3. **Amount check**: if the gateway's `amount` does not match the local
+   payment, the transaction is rolled back (`PAYMENT_AMOUNT_MISMATCH`) and
+   the endpoint still returns `200` to prevent gateway retry storms.
+4. **Branch**:
+   - `SUCCEEDED` → `payments.status=SUCCEEDED`, `bookings.status=CONFIRMED`,
+     every attached `show_seats` row: `HELD → BOOKED` (clearing hold
+     columns).
+   - `FAILED` → `payments.status=FAILED`, `bookings.status=CANCELLED`,
+     every attached `show_seats` row: `HELD → AVAILABLE` (clearing hold
+     columns).
+
+### Reproducing it
+
+```bash
+# After running the Phase 7 flow above, you should have a booking_id
+# (5 in this example) and a corresponding payment_id (3).
+
+# SUCCESS — booking CONFIRMED, seat BOOKED
+curl -X POST http://localhost:8080/api/payments/callback \
+  -H "Content-Type: application/json" \
+  -d '{
+    "event_id":"evt-ok-1",
+    "payment_id":"pay-001",
+    "booking_ref":"BK-1786183727406-BHD10E",
+    "status":"SUCCEEDED",
+    "amount":450
+  }'
+# -> 200 { "received": true, "processed": true }
+
+# DUPLICATE — same event_id, no second processing
+curl -X POST http://localhost:8080/api/payments/callback \
+  -H "Content-Type: application/json" \
+  -d '{
+    "event_id":"evt-ok-1",
+    "payment_id":"pay-001",
+    "booking_ref":"BK-1786183727406-BHD10E",
+    "status":"SUCCEEDED",
+    "amount":450
+  }'
+# -> 200 { "received": true, "duplicate": true }
+
+# FAILED — booking CANCELLED, seat AVAILABLE (use a different pending booking)
+curl -X POST http://localhost:8080/api/payments/callback \
+  -H "Content-Type: application/json" \
+  -d '{
+    "event_id":"evt-fail-2",
+    "payment_id":"pay-002",
+    "booking_ref":"BK-1786183737624-W8JN09",
+    "status":"FAILED",
+    "amount":450
+  }'
+# -> 200 { "received": true, "processed": true }
+
+# Verify
+docker compose exec postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+  -c "SELECT id, status FROM bookings ORDER BY id DESC LIMIT 2;"
+docker compose exec postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+  -c "SELECT id, booking_id, payment_id, status FROM payments ORDER BY id DESC LIMIT 2;"
+docker compose exec postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+  -c "SELECT ss.id, ss.seat_id, ss.status FROM show_seats ss JOIN booking_seats bs ON bs.show_seat_id = ss.id WHERE bs.booking_id IN (5,6) ORDER BY ss.seat_id;"
+```
+
+Expected DB after a full run:
+
+```
+ id | status
+----+-----------
+  5 | CONFIRMED
+  6 | CANCELLED
+
+ id | booking_id | payment_id | status
+----+------------+------------+-----------
+  3 |          5 | pay-001    | SUCCEEDED
+  4 |          6 | pay-002    | FAILED
+
+ id  | seat_id | status
+-----+---------+-----------
+ 241 |       1 | BOOKED
+  59 |       2 | AVAILABLE
+```
+
 ## Seat Lifecycle
 
 ```
